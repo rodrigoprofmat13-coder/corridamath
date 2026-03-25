@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEOPA KART - Matemática Interativa</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background: #020617;
+            color: white; overflow: hidden; user-select: none; margin: 0;
+        }
+        .title-font { font-family: 'Orbitron', sans-serif; }
+        
+        /* Pista de Corrida (Rolagem Infinita) */
+        #racetrack {
+            background-color: #0f172a;
+            background-image: 
+                linear-gradient(90deg, rgba(255,255,255,0.05) 2px, transparent 2px), /* Linhas verticais fracas */
+                linear-gradient(0deg, rgba(255,255,255,0.8) 40px, transparent 40px); /* Faixas brancas centrais */
+            background-size: 25% 100%, 100% 100px; /* 4 faixas verticais, faixas brancas a cada 100px */
+            background-position: center top;
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.9);
+            position: relative;
+        }
+        .track-moving {
+            animation: scrollTrack 0.4s linear infinite;
+        }
+        @keyframes scrollTrack {
+            from { background-position: 0 0, center -100px; }
+            to { background-position: 0 0, center 0; }
+        }
+
+        /* Linha de Chegada */
+        #finish-line {
+            position: absolute; top: -100px; left: 0; width: 100%; height: 60px;
+            background: repeating-linear-gradient(45deg, #000 0, #000 20px, #fff 20px, #fff 40px);
+            z-index: 10; transition: top 1s ease-out;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+        }
+
+        /* Efeitos dos Karts */
+        .kart-sprite {
+            position: absolute; bottom: 5%; width: 60px; height: 100px;
+            margin-left: -30px; /* Centraliza no eixo X */
+            transition: bottom 0.3s ease-out;
+            z-index: 20; display: flex; flex-direction: column; items-center;
+            filter: drop-shadow(0 10px 10px rgba(0,0,0,0.6));
+        }
+        .kart-emoji {
+            font-size: 4rem; line-height: 1; text-align: center;
+        }
+        .turbo-flame {
+            position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%);
+            font-size: 2rem; opacity: 0; transition: opacity 0.2s;
+        }
+        .boosting .turbo-flame { opacity: 1; animation: flicker 0.1s infinite alternate; }
+        @keyframes flicker { from { transform: translateX(-50%) scale(0.8); } to { transform: translateX(-50%) scale(1.2); } }
+        
+        .spinning { animation: spinKart 0.6s ease-in-out; }
+        @keyframes spinKart { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Botões Mobile */
+        .ans-btn { transition: transform 0.1s, filter 0.1s; }
+        .ans-btn:active { transform: translateY(4px) scale(0.95); filter: brightness(1.2); }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col relative">
+
+    <div id="host-view" class="hidden h-full w-full flex-col relative">
+        
+        <div id="racetrack" class="w-full h-full border-x-8 border-cyan-500/50">
+            <div id="finish-line"></div>
+
+            <div class="absolute inset-0 flex">
+                <div class="flex-1 relative border-r border-white/10" id="lane-0"></div>
+                <div class="flex-1 relative border-r border-white/10" id="lane-1"></div>
+                <div class="flex-1 relative border-r border-white/10" id="lane-2"></div>
+                <div class="flex-1 relative" id="lane-3"></div>
+            </div>
+            
+            <div id="kart-tracks" class="absolute inset-0 z-30 pointer-events-none"></div>
+        </div>
+
+        <div class="absolute top-4 right-4 bg-black/80 backdrop-blur-md p-4 rounded-2xl border border-cyan-500 shadow-[0_0_20px_rgba(6,182,212,0.3)] z-40 hidden" id="race-hud">
+            <h2 class="title-font text-cyan-400 text-xl font-bold mb-2">POSIÇÕES</h2>
+            <div id="leaderboard" class="flex flex-col gap-2"></div>
+        </div>
+
+        <div id="lobby-overlay" class="absolute inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center">
+            <div class="bg-slate-900 border-2 border-cyan-500 p-8 rounded-3xl shadow-[0_0_50px_rgba(6,182,212,0.3)] text-center max-w-2xl w-full flex flex-col items-center">
+                <h1 class="title-font font-black text-6xl text-cyan-400 mb-2 drop-shadow-[0_0_15px_rgba(34,211,238,0.5)]">SALA: <span id="room-pin" class="text-white">...</span></h1>
+                <p class="text-indigo-200 text-xl mb-6 font-bold uppercase">GEOPA KART - Escaneie para pilotar!</p>
+                
+                <div class="bg-white p-4 rounded-xl mb-8" id="qrcode"></div>
+                
+                <div class="grid grid-cols-4 gap-4 w-full mb-8" id="lobby-players">
+                    </div>
+
+                <button id="btn-start-game" disabled class="w-full bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-white title-font font-black text-3xl py-4 rounded-2xl uppercase transition-all shadow-lg active:scale-95">
+                    Aguardando Pilotos...
+                </button>
+            </div>
+        </div>
+        
+        <div id="game-over-overlay" class="hidden absolute inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center">
+            <div class="bg-slate-900 border-4 border-yellow-400 p-10 rounded-3xl shadow-[0_0_50px_rgba(250,204,21,0.4)] text-center max-w-lg w-full" id="game-over-box">
+                <h2 class="title-font font-black text-6xl mb-6 text-yellow-400 animate-bounce">FIM DA CORRIDA!</h2>
+                <div id="go-msg" class="text-3xl mb-10 text-white font-bold title-font"></div>
+                <button onclick="location.reload()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white title-font font-black py-5 rounded-xl text-3xl uppercase shadow-[0_8px_0_#047857] active:translate-y-[8px] active:shadow-none transition-all">NOVA CORRIDA</button>
+            </div>
+        </div>
+    </div>
+
+
+    <div id="mobile-view" class="hidden h-full w-full flex-col z-50 bg-slate-900 relative">
+        
+        <div id="mobile-join" class="flex-1 flex flex-col items-center justify-center p-6 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')]">
+            <h1 class="title-font text-5xl text-cyan-400 font-black mb-2 text-center drop-shadow-lg">GEOPA KART</h1>
+            <p class="text-indigo-200 font-bold mb-8 uppercase tracking-widest">Escolha seu Piloto</p>
+            <div class="grid grid-cols-2 gap-4 w-full max-w-md" id="kart-selector">
+                </div>
+        </div>
+
+        <div id="mobile-controller" class="hidden flex-1 flex-col p-4 transition-colors duration-300 relative overflow-hidden bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')]">
+            <div class="flex justify-between items-center mb-4 bg-black/50 p-4 rounded-2xl border border-white/20 shadow-lg">
+                <span id="mobile-player-name" class="title-font font-black text-2xl text-white tracking-widest uppercase drop-shadow-md">Piloto</span>
+                <span id="mobile-emoji" class="text-4xl drop-shadow-lg">🏎️</span>
+            </div>
+            
+            <div class="bg-black/80 rounded-3xl py-12 text-center border-t-4 border-white/40 shadow-[inset_0_0_30px_rgba(0,0,0,1)] flex-1 flex flex-col items-center justify-center relative">
+                <p class="text-indigo-300 font-bold uppercase tracking-widest mb-2 text-sm">Painel de Navegação</p>
+                <div id="mobile-question" class="text-[5rem] title-font font-black text-white drop-shadow-[0_0_15px_rgba(255,255,255,0.5)]">? × ?</div>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-4 w-full mt-4 h-[40%]" id="mobile-options">
+                </div>
+        </div>
+        
+        <div id="mobile-dead" class="hidden absolute inset-0 bg-slate-950 flex-col items-center justify-center p-6 text-center z-50">
+            <div class="text-[6rem] mb-4">🏁</div>
+            <h1 class="title-font text-5xl text-white font-black mb-2">CORRIDA ENCERRADA</h1>
+            <p class="text-xl text-cyan-200 font-bold mt-4">Olhe para o telão para ver o pódio!</p>
+        </div>
+    </div>
+
+
+    <script>
+        // ======= SETUP FIREBASE =======
+        const firebaseConfig = {
+            apiKey: "AIzaSyCo98AZSav7hzbSb-l7jZ9cZbk2dGKQ07c",
+            authDomain: "mathbubble-4b497.firebaseapp.com",
+            databaseURL: "https://mathbubble-4b497-default-rtdb.firebaseio.com",
+            projectId: "mathbubble-4b497",
+            storageBucket: "mathbubble-4b497.firebaseestorage.app",
+            messagingSenderId: "228365496078",
+            appId: "1:228365496078:web:aa2a5001e454a26082b15f"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        // ======= DADOS DOS PILOTOS =======
+        const playersConfig = [
+            { id: 0, name: 'Azul', color: 'bg-blue-600', shadow: 'shadow-blue-500/50', textDark: false, emoji: '🚙' },
+            { id: 1, name: 'Vermelho', color: 'bg-rose-600', shadow: 'shadow-rose-500/50', textDark: false, emoji: '🏎️' },
+            { id: 2, name: 'Verde', color: 'bg-emerald-600', shadow: 'shadow-emerald-500/50', textDark: false, emoji: '🟢' }, //Emoji carro verde genérico
+            { id: 3, name: 'Amarelo', color: 'bg-yellow-500', shadow: 'shadow-yellow-500/50', textDark: true, emoji: '🚕' }
+        ];
+
+        // Corrige emoji verde para algo mais parecido com carro se o sistema suportar, se não usa a bolinha e um carro padrão
+        playersConfig[2].emoji = '🚜'; // Trator verde é engraçado e destaca bem!
+
+        // ======= IDENTIFICAÇÃO DE ROTA (URL) =======
+        const urlParams = new URLSearchParams(window.location.search);
+        const roomURL = urlParams.get('sala');
+        const isHost = !roomURL;
+
+        if (isHost) {
+            initHost();
+        } else {
+            initMobile(roomURL);
+        }
+
+        // ==========================================
+        // LÓGICA DO HOST (TELÃO)
+        // ==========================================
+        function initHost() {
+            document.getElementById('host-view').classList.remove('hidden');
+            document.getElementById('host-view').classList.add('flex');
+            
+            const roomPin = Math.floor(1000 + Math.random() * 9000).toString();
+            document.getElementById('room-pin').innerText = roomPin;
+            
+            const joinUrl = window.location.href.split('?')[0] + "?sala=" + roomPin;
+            new QRCode(document.getElementById("qrcode"), { text: joinUrl, width: 200, height: 200, colorDark: "#0891b2", colorLight: "#ffffff" });
+
+            const roomRef = database.ref('fuga_salas/' + roomPin);
+            roomRef.set({ status: 'lobby', timestamp: Date.now() });
+
+            let connectedPlayers = {};
+            
+            // Atualiza Lobby
+            roomRef.child('jogadores').on('value', (snap) => {
+                const data = snap.val() || {};
+                connectedPlayers = data;
+                
+                const lobbyContainer = document.getElementById('lobby-players');
+                lobbyContainer.innerHTML = '';
+                let playerCount = 0;
+
+                playersConfig.forEach(p => {
+                    if(data[p.id]) {
+                        playerCount++;
+                        lobbyContainer.innerHTML += `<div class="${p.color} p-4 rounded-xl text-center text-white title-font font-black text-2xl border-2 border-white/50 shadow-[0_0_15px_rgba(255,255,255,0.3)]">${p.emoji} <br> ${p.name}</div>`;
+                    } else {
+                        lobbyContainer.innerHTML += `<div class="bg-black/50 p-4 rounded-xl text-center text-slate-500 font-bold border-2 border-slate-700 border-dashed">Vazio</div>`;
+                    }
+                });
+
+                const btnStart = document.getElementById('btn-start-game');
+                if (playerCount > 0) {
+                    btnStart.disabled = false;
+                    btnStart.innerText = "LARGADA!";
+                    btnStart.classList.add('animate-pulse');
+                } else {
+                    btnStart.disabled = true;
+                    btnStart.innerText = "Aguardando Pilotos...";
+                    btnStart.classList.remove('animate-pulse');
+                }
+            });
+
+            document.getElementById('btn-start-game').addEventListener('click', () => {
+                document.getElementById('lobby-overlay').classList.add('hidden');
+                roomRef.update({ status: 'playing' });
+                startHostGame(roomRef, connectedPlayers);
+            });
+        }
+
+        function startHostGame(roomRef, playersData) {
+            const track = document.getElementById('racetrack');
+            track.classList.add('track-moving'); // Inicia animação do asfalto
+            document.getElementById('race-hud').classList.remove('hidden');
+
+            const raceConfig = { finishLine: 90, boost: 8, penalty: -2 };
+            let activePlayers = [];
+
+            // Desenha os Karts na pista
+            const kartContainer = document.getElementById('kart-tracks');
+            kartContainer.innerHTML = '';
+            
+            Object.keys(playersData).forEach(id => {
+                let p = playersConfig[id];
+                // Inicia no bottom 5%
+                activePlayers.push({ id: p.id, pos: 5, emoji: p.emoji, name: p.name, color: p.color });
+                
+                // Calcula a posição X (centro da sua raia)
+                const leftPos = (parseInt(id) * 25) + 12.5; 
+
+                kartContainer.innerHTML += `
+                    <div id="kart-${p.id}" class="kart-sprite" style="left: ${leftPos}%; bottom: 5%;">
+                        <span class="text-[0.6rem] bg-black/80 text-white font-bold px-2 py-0.5 rounded-full mb-1 border border-white/30 text-center uppercase tracking-widest">${p.name}</span>
+                        <div class="relative">
+                            <span class="kart-emoji">${p.emoji}</span>
+                            <span class="turbo-flame">🔥</span>
+                        </div>
+                    </div>`;
+                
+                generateQuestionForHost(roomRef, p.id);
+            });
+
+            function updateLeaderboard() {
+                const board = document.getElementById('leaderboard');
+                board.innerHTML = '';
+                // Ordena do maior para o menor progresso
+                let sorted = [...activePlayers].sort((a,b) => b.pos - a.pos);
+                sorted.forEach((p, index) => {
+                    let posText = ['1º', '2º', '3º', '4º'][index];
+                    board.innerHTML += `
+                        <div class="flex items-center gap-3 bg-white/10 p-2 rounded-lg border border-white/5">
+                            <span class="title-font font-bold text-yellow-400 w-6">${posText}</span>
+                            <span class="text-2xl">${p.emoji}</span>
+                            <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden w-24">
+                                <div class="h-full ${p.color}" style="width: ${Math.min(p.pos, 100)}%"></div>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            updateLeaderboard();
+
+            // Escuta Respostas do Celular
+            roomRef.child('respostas').on('child_added', (snap) => {
+                const resp = snap.val();
+                let player = activePlayers.find(p => p.id === resp.playerId);
+                if(player) {
+                    const kartEl = document.getElementById(`kart-${player.id}`);
+                    
+                    if (resp.correct) {
+                        player.pos += raceConfig.boost;
+                        // Efeito de Turbo
+                        kartEl.classList.add('boosting');
+                        setTimeout(() => kartEl.classList.remove('boosting'), 500);
+                    } else {
+                        // Math.max para não ir para trás do inicio da tela
+                        player.pos = Math.max(5, player.pos + raceConfig.penalty);
+                        // Efeito de Rodar na pista
+                        kartEl.classList.add('spinning');
+                        setTimeout(() => kartEl.classList.remove('spinning'), 600);
+                    }
+                    
+                    kartEl.style.bottom = `${player.pos}%`;
+                    updateLeaderboard();
+
+                    // Verifica Vitória
+                    if (player.pos >= raceConfig.finishLine) {
+                        endGameHost(player, roomRef);
+                        return;
+                    }
+
+                    generateQuestionForHost(roomRef, player.id);
+                }
+                snap.ref.remove(); 
+            });
+        }
+
+        function generateQuestionForHost(roomRef, pId) {
+            let n1 = Math.floor(Math.random() * 8) + 2;
+            let n2 = Math.floor(Math.random() * 8) + 2;
+            let answer = n1 * n2;
+            let text = `${n1} × ${n2}`;
+
+            let options = new Set([answer]);
+            while(options.size < 4) {
+                let offset = Math.floor(Math.random() * 5) + 1;
+                let wrong = answer + (offset * (Math.random() > 0.5 ? 1 : -1) * n1); 
+                if (wrong <= 0 || wrong === answer) wrong = answer + 2;
+                options.add(wrong);
+            }
+            let optsArray = Array.from(options).sort(() => Math.random() - 0.5);
+
+            roomRef.child('perguntas/' + pId).set({ text: text, options: optsArray, answer: answer });
+        }
+
+        function endGameHost(winner, roomRef) {
+            roomRef.update({ status: 'gameover' });
+            
+            // Para a animação da pista e desce a linha de chegada
+            document.getElementById('racetrack').classList.remove('track-moving');
+            document.getElementById('finish-line').style.top = "10%";
+            
+            setTimeout(() => {
+                const overlay = document.getElementById('game-over-overlay');
+                overlay.classList.remove('hidden');
+                document.getElementById('go-msg').innerHTML = `<div class="text-[8rem] mb-4 drop-shadow-[0_0_30px_rgba(255,255,255,0.5)]">${winner.emoji}</div><div class="${winner.color.replace('bg-', 'text-')}">${winner.name} VENCEU!</div>`;
+            }, 1500); // Espera 1.5s para apreciar a linha de chegada
+        }
+
+        // ==========================================
+        // LÓGICA DO CELULAR (CONTROLE)
+        // ==========================================
+        function initMobile(pin) {
+            document.getElementById('mobile-view').classList.remove('hidden');
+            document.getElementById('mobile-view').classList.add('flex');
+            
+            const roomRef = database.ref('fuga_salas/' + pin);
+            
+            // Renderiza seleção de Karts
+            const selector = document.getElementById('kart-selector');
+            playersConfig.forEach(p => {
+                let btn = document.createElement('button');
+                let textColor = p.textDark ? 'text-slate-900' : 'text-white';
+                btn.className = `${p.color} ${textColor} p-6 rounded-3xl title-font font-black text-2xl shadow-[0_10px_0_rgba(0,0,0,0.3)] flex flex-col items-center justify-center border border-white/30 active:translate-y-[10px] active:shadow-none transition-all`;
+                btn.innerHTML = `<span class="text-6xl mb-2 drop-shadow-md">${p.emoji}</span>${p.name}`;
+                
+                btn.onclick = () => {
+                    roomRef.child('jogadores/' + p.id).set({ active: true, status: 'alive' }).then(() => {
+                        enterControllerMode(roomRef, p);
+                    });
+                };
+                selector.appendChild(btn);
+            });
+
+            // Desabilita botões em uso
+            roomRef.child('jogadores').on('value', snap => {
+                const data = snap.val() || {};
+                Array.from(selector.children).forEach((btn, index) => {
+                    if(data[index]) {
+                        btn.classList.add('opacity-30', 'pointer-events-none');
+                        btn.innerHTML = '⚠️<br>Em uso';
+                    }
+                });
+            });
+        }
+
+        function enterControllerMode(roomRef, playerInfo) {
+            document.getElementById('mobile-join').classList.add('hidden');
+            const controller = document.getElementById('mobile-controller');
+            controller.classList.remove('hidden');
+            controller.classList.add('flex');
+            
+            // Customiza o painel do volante
+            document.getElementById('mobile-player-name').innerText = playerInfo.name;
+            document.getElementById('mobile-emoji').innerText = playerInfo.emoji;
+            controller.classList.add(playerInfo.color.replace('bg-', 'bg-').replace('500', '900').replace('600', '950')); 
+
+            let currentAnswer = 0;
+
+            // Escuta nova operação matemática
+            roomRef.child('perguntas/' + playerInfo.id).on('value', snap => {
+                const q = snap.val();
+                if (!q) return;
+
+                document.getElementById('mobile-question').innerText = q.text;
+                currentAnswer = q.answer;
+
+                const optsContainer = document.getElementById('mobile-options');
+                optsContainer.innerHTML = '';
+                
+                q.options.forEach(opt => {
+                    let btn = document.createElement('button');
+                    let textColor = playerInfo.textDark ? 'text-slate-900' : 'text-white';
+                    
+                    // Estilo robusto de "pedal/botão" de corrida
+                    btn.className = `ans-btn w-full h-full rounded-2xl title-font font-black text-[3rem] border-b-8 border-black/30 shadow-[0_0_20px_rgba(255,255,255,0.1)] ${textColor} ${playerInfo.color} flex items-center justify-center`;
+                    btn.innerText = opt;
+                    
+                    btn.onclick = () => {
+                        const isCorrect = (opt === currentAnswer);
+                        
+                        // Flash verde/vermelho no celular
+                        const originalBg = controller.className;
+                        controller.classList.add(isCorrect ? 'bg-emerald-900' : 'bg-rose-950');
+                        setTimeout(() => { controller.className = originalBg; }, 200);
+
+                        // Envia o Boost/Spin para a pista no telão
+                        roomRef.child('respostas').push({
+                            playerId: playerInfo.id,
+                            correct: isCorrect,
+                            timestamp: Date.now()
+                        });
+                        
+                        optsContainer.innerHTML = '<div class="col-span-2 text-center text-cyan-300 font-bold text-3xl mt-10 animate-pulse uppercase tracking-widest title-font">Acelerando...</div>';
+                    };
+                    optsContainer.appendChild(btn);
+                });
+            });
+
+            // Fim de Jogo
+            roomRef.child('status').on('value', snap => {
+                if (snap.val() === 'gameover') {
+                    controller.classList.add('hidden');
+                    document.getElementById('mobile-dead').classList.remove('hidden');
+                    document.getElementById('mobile-dead').classList.add('flex');
+                    setTimeout(() => location.reload(), 10000); // Reseta após 10s
+                }
+            });
+        }
+    </script>
+</body>
+</html>
