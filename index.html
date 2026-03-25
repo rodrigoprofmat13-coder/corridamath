@@ -13,6 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;700;900&display=swap" rel="stylesheet">
     
     <style>
+        /* Padronização do Tema Visual */
         body {
             font-family: 'Rajdhani', sans-serif;
             background: #020617;
@@ -28,7 +29,7 @@
                 linear-gradient(0deg, rgba(255,255,255,0.8) 40px, transparent 40px); /* Faixas brancas centrais */
             background-size: 25% 100%, 100% 100px; /* 4 faixas verticais, faixas brancas a cada 100px */
             background-position: center top;
-            box-shadow: inset 0 0 50px rgba(0,0,0,0.9);
+            box-shadow: inset 0 -10px 50px rgba(6,182,212,0.1), inset 0 0 50px rgba(0,0,0,0.9);
             position: relative;
         }
         .track-moving {
@@ -47,33 +48,75 @@
             box-shadow: 0 10px 20px rgba(0,0,0,0.5);
         }
 
-        /* Efeitos dos Karts */
+        /* === NOVO DESIGN DO KART (TOP-DOWN) === */
         .kart-sprite {
-            position: absolute; bottom: 5%; width: 60px; height: 100px;
-            margin-left: -30px; /* Centraliza no eixo X */
+            position: absolute; bottom: 5%; width: 70px; height: 110px;
+            margin-left: -35px; /* Centraliza no eixo X */
             transition: bottom 0.3s ease-out;
-            z-index: 20; display: flex; flex-direction: column; items-center;
-            filter: drop-shadow(0 10px 10px rgba(0,0,0,0.6));
+            z-index: 20; display: flex; flex-direction: column; items: center;
+            filter: drop-shadow(0 15px 15px rgba(0,0,0,0.7));
         }
-        .kart-emoji {
-            font-size: 4rem; line-height: 1; text-align: center;
+
+        /* Peças do Kart (CSS) */
+        .kart-design {
+            position: relative; width: 100%; height: 100%;
         }
-        .turbo-flame {
+        .kart-body {
+            position: absolute; top: 10px; left: 5px; width: 60px; height: 90px;
+            background: linear-gradient(180deg, #334155 0%, #0f172a 100%);
+            border-radius: 12px; border: 2px solid rgba(255,255,255,0.1);
+        }
+        .kart-roof {
+            position: absolute; top: 25px; left: 10px; width: 50px; height: 45px;
+            background: rgba(148, 163, 184, 0.4); border-radius: 8px;
+            border: 2px solid rgba(255,255,255,0.2);
+        }
+        .kart-rack {
+            position: absolute; top: 18px; left: 15px; width: 40px; height: 15px;
+            background: repeating-linear-gradient(90deg, #475569 0, #475569 2px, transparent 2px, transparent 6px);
+            border-radius: 4px;
+        }
+        .kart-spare {
+            position: absolute; bottom: -5px; left: 50%; width: 30px; height: 30px;
+            background: radial-gradient(circle, #000 40%, #1e293b 100%);
+            border-radius: 50%; border: 3px solid #64748b;
+            transform: translateX(-50%);
+        }
+        .kart-lights {
+            position: absolute; bottom: 10px; width: 10px; height: 10px;
+            background: #f43f5e; border-radius: 50%;
+            box-shadow: 0 0 10px rgba(244, 63, 94, 0.6);
+        }
+        .kart-lights.left { left: 12px; }
+        .kart-lights.right { right: 12px; }
+
+        /* Efeitos de Movimento */
+        .smoke-trail {
             position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%);
-            font-size: 2rem; opacity: 0; transition: opacity 0.2s;
+            font-size: 2.5rem; opacity: 0; transition: opacity 0.2s; z-index: 15;
+            filter: grayscale(1) opacity(0.5);
         }
-        .boosting .turbo-flame { opacity: 1; animation: flicker 0.1s infinite alternate; }
-        @keyframes flicker { from { transform: translateX(-50%) scale(0.8); } to { transform: translateX(-50%) scale(1.2); } }
+        .track-moving .smoke-trail { opacity: 1; animation: smokeFlicker 0.1s infinite alternate; }
+        @keyframes smokeFlicker { from { transform: translateX(-50%) scale(0.9); } to { transform: translateX(-50%) scale(1.1); } }
         
+        .ans-incorrect .kart-lights { background: #dc2626; box-shadow: 0 0 20px #dc2626; } /* Pisca vermelho no erro */
+        .swimming { animation: swimForward 0.3s alternate infinite ease-in-out; }
+        @keyframes swimForward {
+            from { transform: translateY(-3px) scale(0.98); }
+            to { transform: translateY(3px) scale(1.02); }
+        }
+
         .spinning { animation: spinKart 0.6s ease-in-out; }
         @keyframes spinKart { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 
-        /* Botões Mobile */
+        /* Botões Mobile HUD */
         .ans-btn { transition: transform 0.1s, filter 0.1s; }
         .ans-btn:active { transform: translateY(4px) scale(0.95); filter: brightness(1.2); }
     </style>
 </head>
 <body class="h-screen w-screen flex flex-col relative">
+
+    <div id="bg-symbols"></div>
 
     <div id="host-view" class="hidden h-full w-full flex-col relative">
         
@@ -91,14 +134,14 @@
         </div>
 
         <div class="absolute top-4 right-4 bg-black/80 backdrop-blur-md p-4 rounded-2xl border border-cyan-500 shadow-[0_0_20px_rgba(6,182,212,0.3)] z-40 hidden" id="race-hud">
-            <h2 class="title-font text-cyan-400 text-xl font-bold mb-2">POSIÇÕES</h2>
+            <h2 class="title-font text-cyan-400 text-xl font-bold mb-2 tracking-widest uppercase">POSIÇÕES</h2>
             <div id="leaderboard" class="flex flex-col gap-2"></div>
         </div>
 
         <div id="lobby-overlay" class="absolute inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center">
             <div class="bg-slate-900 border-2 border-cyan-500 p-8 rounded-3xl shadow-[0_0_50px_rgba(6,182,212,0.3)] text-center max-w-2xl w-full flex flex-col items-center">
                 <h1 class="title-font font-black text-6xl text-cyan-400 mb-2 drop-shadow-[0_0_15px_rgba(34,211,238,0.5)]">SALA: <span id="room-pin" class="text-white">...</span></h1>
-                <p class="text-indigo-200 text-xl mb-6 font-bold uppercase">GEOPA KART - Escaneie para pilotar!</p>
+                <p class="text-indigo-200 text-xl mb-6 font-bold uppercase tracking-widest">GEOPA KART - Escaneie para pilotar!</p>
                 
                 <div class="bg-white p-4 rounded-xl mb-8" id="qrcode"></div>
                 
@@ -171,12 +214,9 @@
         const playersConfig = [
             { id: 0, name: 'Azul', color: 'bg-blue-600', shadow: 'shadow-blue-500/50', textDark: false, emoji: '🚙' },
             { id: 1, name: 'Vermelho', color: 'bg-rose-600', shadow: 'shadow-rose-500/50', textDark: false, emoji: '🏎️' },
-            { id: 2, name: 'Verde', color: 'bg-emerald-600', shadow: 'shadow-emerald-500/50', textDark: false, emoji: '🟢' }, //Emoji carro verde genérico
+            { id: 2, name: 'Verde', color: 'bg-emerald-600', shadow: 'shadow-emerald-500/50', textDark: false, emoji: '🚜' }, //Emoji trator verde para diferenciar bem
             { id: 3, name: 'Amarelo', color: 'bg-yellow-500', shadow: 'shadow-yellow-500/50', textDark: true, emoji: '🚕' }
         ];
-
-        // Corrige emoji verde para algo mais parecido com carro se o sistema suportar, se não usa a bolinha e um carro padrão
-        playersConfig[2].emoji = '🚜'; // Trator verde é engraçado e destaca bem!
 
         // ======= IDENTIFICAÇÃO DE ROTA (URL) =======
         const urlParams = new URLSearchParams(window.location.search);
@@ -192,6 +232,8 @@
         // ==========================================
         // LÓGICA DO HOST (TELÃO)
         // ==========================================
+        let isGameHostActive = false;
+
         function initHost() {
             document.getElementById('host-view').classList.remove('hidden');
             document.getElementById('host-view').classList.add('flex');
@@ -237,9 +279,25 @@
                 }
             });
 
+            // ATALHO NO TECLADO LOBBY: Pressione 1, 2, 3 ou 4 para os peixes Azul, Vermelho, Verde ou Amarelo entrarem na sala.
+            document.addEventListener('keydown', (e) => {
+                if (isGameHostActive || e.defaultPrevented || !document.getElementById('mobile-join').classList.contains('hidden')) return; // Apenas no lobby do telão
+                
+                let pId = -1;
+                if (e.key === '1') pId = 0;
+                else if (e.key === '2') pId = 1;
+                else if (e.key === '3') pId = 2;
+                else if (e.key === '4') pId = 3;
+
+                if (pId !== -1 && !connectedPlayers[pId]) {
+                    roomRef.child('jogadores/' + pId).set({ active: true, status: 'alive' });
+                }
+            });
+
             document.getElementById('btn-start-game').addEventListener('click', () => {
                 document.getElementById('lobby-overlay').classList.add('hidden');
                 roomRef.update({ status: 'playing' });
+                isGameHostActive = true;
                 startHostGame(roomRef, connectedPlayers);
             });
         }
@@ -259,17 +317,25 @@
             Object.keys(playersData).forEach(id => {
                 let p = playersConfig[id];
                 // Inicia no bottom 5%
-                activePlayers.push({ id: p.id, pos: 5, emoji: p.emoji, name: p.name, color: p.color });
+                activePlayers.push({ id: p.id, pos: 5, emoji: p.emoji, name: p.name, color: p.color, currentAnswer: 0 });
                 
                 // Calcula a posição X (centro da sua raia)
                 const leftPos = (parseInt(id) * 25) + 12.5; 
 
+                // === HTML DO KART (TOP-DOWN) ===
                 kartContainer.innerHTML += `
-                    <div id="kart-${p.id}" class="kart-sprite" style="left: ${leftPos}%; bottom: 5%;">
-                        <span class="text-[0.6rem] bg-black/80 text-white font-bold px-2 py-0.5 rounded-full mb-1 border border-white/30 text-center uppercase tracking-widest">${p.name}</span>
-                        <div class="relative">
-                            <span class="kart-emoji">${p.emoji}</span>
-                            <span class="turbo-flame">🔥</span>
+                    <div id="kart-${p.id}" class="kart-sprite swimming" style="left: ${leftPos}%; bottom: 5%;">
+                        <span class="text-xs ${p.color} text-white font-bold px-3 py-1 rounded-full mb-1.5 border border-white/50 text-center uppercase tracking-widest title-font">${p.name}</span>
+                        
+                        <div class="kart-design">
+                            <div class="kart-body"></div>
+                            <div class="kart-roof"></div>
+                            <div class="kart-rack"></div>
+                            <div class="kart-spare"></div>
+                            <div class="kart-lights left"></div>
+                            <div class="kart-lights right"></div>
+                            
+                            <div class="smoke-trail">💨</div>
                         </div>
                     </div>`;
                 
@@ -296,24 +362,34 @@
             }
             updateLeaderboard();
 
-            // Escuta Respostas do Celular
-            roomRef.child('respostas').on('child_added', (snap) => {
-                const resp = snap.val();
+            // Lógica de Respostas
+            function processAnswer(resp) {
                 let player = activePlayers.find(p => p.id === resp.playerId);
                 if(player) {
                     const kartEl = document.getElementById(`kart-${player.id}`);
                     
                     if (resp.correct) {
                         player.pos += raceConfig.boost;
-                        // Efeito de Turbo
-                        kartEl.classList.add('boosting');
-                        setTimeout(() => kartEl.classList.remove('boosting'), 500);
+                        kartEl.classList.remove('swimming'); // Para o movimento suave
+
+                        // Feedback visual (Flash Design)
+                        const originalFilter = kartEl.style.filter;
+                        kartEl.style.filter = 'drop-shadow(0 0 20px rgba(74,222,128,0.8))'; // Verde neon
+                        
+                        setTimeout(() => {
+                            kartEl.style.filter = originalFilter;
+                            kartEl.classList.add('swimming'); // Reinicia movimento suave
+                        }, 500);
+
                     } else {
                         // Math.max para não ir para trás do inicio da tela
                         player.pos = Math.max(5, player.pos + raceConfig.penalty);
-                        // Efeito de Rodar na pista
-                        kartEl.classList.add('spinning');
-                        setTimeout(() => kartEl.classList.remove('spinning'), 600);
+                        
+                        // Efeito de Erro: Design pisca vermelho e roda na pista
+                        kartEl.classList.add('ans-incorrect', 'spinning');
+                        setTimeout(() => {
+                            kartEl.classList.remove('ans-incorrect', 'spinning');
+                        }, 600);
                     }
                     
                     kartEl.style.bottom = `${player.pos}%`;
@@ -327,7 +403,47 @@
 
                     generateQuestionForHost(roomRef, player.id);
                 }
-                snap.ref.remove(); 
+            }
+
+            // Escuta Respostas do Celular via Firebase
+            roomRef.child('respostas').on('child_added', (snap) => {
+                processAnswer(snap.val());
+                snap.ref.remove(); // Limpa resposta lida
+            });
+
+            // ATALHOS NO TECLADO NO JOGO (PARA TESTES): Pressione as teclas indicadas para escolher as opções (1 a 4).
+            document.addEventListener('keydown', (e) => {
+                if (!isGameHostActive) return;
+                
+                // Mapeamento para todos os 4 jogadores (para simular em um único teclado)
+                let pId = -1, optIdx = -1;
+                
+                // Jogador 1 (Azul): 1, 2, 3, 4 (opções 1 a 4)
+                if (['1','2','3','4'].includes(e.key)) { pId = 0; optIdx = parseInt(e.key) - 1; }
+                // Jogador 2 (Vermelho): Q, W, E, R (opções 1 a 4)
+                else if (['q','w','e','r'].includes(e.key.toLowerCase())) { pId = 1; optIdx = ['q','w','e','r'].indexOf(e.key.toLowerCase()); }
+                // Jogador 3 (Verde): A, S, D, F (opções 1 a 4)
+                else if (['a','s','d','f'].includes(e.key.toLowerCase())) { pId = 2; optIdx = ['a','s','d','f'].indexOf(e.key.toLowerCase()); }
+                // Jogador 4 (Amarelo): Z, X, C, V (opções 1 a 4)
+                else if (['z','x','c','v'].includes(e.key.toLowerCase())) { pId = 3; optIdx = ['z','x','c','v'].indexOf(e.key.toLowerCase()); }
+
+                if (pId !== -1 && optIdx !== -1) {
+                    let player = activePlayers.find(p => p.id === pId);
+                    if (player) {
+                        // Busca a pergunta atual e as opções que foram enviadas para o Firebase para esse jogador
+                        roomRef.child('perguntas/' + pId).once('value', snap => {
+                            const q = snap.val();
+                            if (q && q.options && q.options[optIdx] !== undefined) {
+                                const chosenVal = q.options[optIdx];
+                                processAnswer({
+                                    playerId: pId,
+                                    correct: (chosenVal === q.answer),
+                                    timestamp: Date.now()
+                                });
+                            }
+                        });
+                    }
+                }
             });
         }
 
@@ -350,6 +466,7 @@
         }
 
         function endGameHost(winner, roomRef) {
+            isGameHostActive = false;
             roomRef.update({ status: 'gameover' });
             
             // Para a animação da pista e desce a linha de chegada
@@ -364,7 +481,7 @@
         }
 
         // ==========================================
-        // LÓGICA DO CELULAR (CONTROLE)
+        // LÓGICA DO CELULAR (O VOLANTE)
         // ==========================================
         function initMobile(pin) {
             document.getElementById('mobile-view').classList.remove('hidden');
@@ -377,10 +494,12 @@
             playersConfig.forEach(p => {
                 let btn = document.createElement('button');
                 let textColor = p.textDark ? 'text-slate-900' : 'text-white';
+                // Estilo "pedal de acelerador"
                 btn.className = `${p.color} ${textColor} p-6 rounded-3xl title-font font-black text-2xl shadow-[0_10px_0_rgba(0,0,0,0.3)] flex flex-col items-center justify-center border border-white/30 active:translate-y-[10px] active:shadow-none transition-all`;
                 btn.innerHTML = `<span class="text-6xl mb-2 drop-shadow-md">${p.emoji}</span>${p.name}`;
                 
                 btn.onclick = () => {
+                    // Tenta ocupar a vaga
                     roomRef.child('jogadores/' + p.id).set({ active: true, status: 'alive' }).then(() => {
                         enterControllerMode(roomRef, p);
                     });
@@ -409,7 +528,7 @@
             // Customiza o painel do volante
             document.getElementById('mobile-player-name').innerText = playerInfo.name;
             document.getElementById('mobile-emoji').innerText = playerInfo.emoji;
-            controller.classList.add(playerInfo.color.replace('bg-', 'bg-').replace('500', '900').replace('600', '950')); 
+            controller.classList.add(playerInfo.color.replace('bg-', 'bg-').replace('500', '900').replace('600', '950')); // Fundo escurecido
 
             let currentAnswer = 0;
 
@@ -428,8 +547,8 @@
                     let btn = document.createElement('button');
                     let textColor = playerInfo.textDark ? 'text-slate-900' : 'text-white';
                     
-                    // Estilo robusto de "pedal/botão" de corrida
-                    btn.className = `ans-btn w-full h-full rounded-2xl title-font font-black text-[3rem] border-b-8 border-black/30 shadow-[0_0_20px_rgba(255,255,255,0.1)] ${textColor} ${playerInfo.color} flex items-center justify-center`;
+                    // Estilo robusto de "pedal de acelerador"
+                    btn.className = `ans-btn w-full h-full rounded-3xl title-font font-black text-[3.5rem] border-b-8 border-black/30 shadow-[0_0_20px_rgba(255,255,255,0.1)] ${textColor} ${playerInfo.color} flex items-center justify-center`;
                     btn.innerText = opt;
                     
                     btn.onclick = () => {
@@ -437,29 +556,30 @@
                         
                         // Flash verde/vermelho no celular
                         const originalBg = controller.className;
-                        controller.classList.add(isCorrect ? 'bg-emerald-900' : 'bg-rose-950');
-                        setTimeout(() => { controller.className = originalBg; }, 200);
+                        controller.className = originalBg.split(' ').filter(c => !c.includes('bg-')).join(' ') + ' ' + (isCorrect ? 'bg-emerald-900' : 'bg-rose-950');
+                        setTimeout(() => { controller.className = originalBg; }, 150);
 
-                        // Envia o Boost/Spin para a pista no telão
+                        // Envia resposta pro Telão
                         roomRef.child('respostas').push({
                             playerId: playerInfo.id,
                             correct: isCorrect,
                             timestamp: Date.now()
                         });
                         
+                        // Mostra "acelerando"
                         optsContainer.innerHTML = '<div class="col-span-2 text-center text-cyan-300 font-bold text-3xl mt-10 animate-pulse uppercase tracking-widest title-font">Acelerando...</div>';
                     };
                     optsContainer.appendChild(btn);
                 });
             });
 
-            // Fim de Jogo
+            // Escuta se o jogo acabou
             roomRef.child('status').on('value', snap => {
                 if (snap.val() === 'gameover') {
                     controller.classList.add('hidden');
                     document.getElementById('mobile-dead').classList.remove('hidden');
                     document.getElementById('mobile-dead').classList.add('flex');
-                    setTimeout(() => location.reload(), 10000); // Reseta após 10s
+                    setTimeout(() => location.reload(), 10000); // Reseta o controle após 10s
                 }
             });
         }
